@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QR → Notenschrift — Decoder &amp; Speler</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper: #F4F1EA;
+    --paper-2: #E9EBE4;
+    --ink: #1D211F;
+    --ink-soft: #52564f;
+    --staff: #B7C4BC;
+    --teal: #2F4F4A;
+    --brass: #8A7238;
+    --line: #d6dbd2;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:'Source Serif 4', serif;line-height:1.5;}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 28px 80px;}
+  header.hero{padding:56px 28px 0;text-align:center;}
+  h1{font-family:'Fraunces', serif;font-weight:600;font-size:clamp(32px,5vw,54px);margin:0 0 6px;letter-spacing:-0.01em;}
+  .subtitle{font-style:italic;color:var(--ink-soft);font-size:18px;margin:0 0 12px;}
+  .badge{
+    display:inline-block;font-family:'IBM Plex Mono',monospace;font-size:11.5px;
+    text-transform:uppercase;letter-spacing:.06em;color:var(--teal);
+    border:1px solid var(--teal);padding:5px 12px;border-radius:20px;margin-bottom:28px;
+  }
+  .staff-rule{width:100%;max-width:640px;margin:0 auto 40px;display:block;}
+  .staff-rule line{stroke:var(--staff);stroke-width:1.4;}
+  h2{font-family:'Fraunces', serif;font-weight:600;font-size:22px;margin:0 0 4px;display:flex;align-items:baseline;gap:10px;}
+  h2 .num{color:var(--teal);font-style:italic;font-size:15px;font-weight:500;}
+  .lede{color:var(--ink-soft);font-size:14.5px;margin:0 0 18px;max-width:62ch;}
+  section{margin-top:56px;}
+  .panel{background:var(--paper-2);border:1px solid var(--line);border-radius:2px;padding:24px;}
+  .input-row{display:flex;gap:14px;flex-wrap:wrap;align-items:center;}
+  button{
+    font-family:'IBM Plex Mono', monospace;font-size:13px;letter-spacing:.03em;text-transform:uppercase;
+    background:var(--ink);color:var(--paper);border:none;padding:11px 20px;cursor:pointer;border-radius:1px;
+  }
+  button.teal{background:var(--teal);}
+  button.secondary{background:transparent;color:var(--teal);border:1px solid var(--teal);}
+  button:disabled{opacity:.4;cursor:not-allowed;}
+  input[type=file]{font-family:'IBM Plex Mono',monospace;font-size:13px;}
+  #videoWrap{display:none;margin-top:16px;}
+  video{width:100%;max-width:420px;border:1px solid var(--staff);border-radius:2px;}
+  .status{font-family:'IBM Plex Mono',monospace;font-size:13px;color:var(--ink-soft);margin-top:12px;min-height:18px;}
+  .status.ok{color:var(--teal);}
+  .status.err{color:#9a3b2e;}
+  .staff-view{background:#fdfdfb;border:1px solid var(--staff);border-radius:2px;padding:10px;overflow-x:auto;position:relative;}
+  .meta-row{display:flex;gap:28px;flex-wrap:wrap;margin:16px 0 0;font-family:'IBM Plex Mono', monospace;font-size:12.5px;color:var(--ink-soft);}
+  .meta-row b{color:var(--ink);}
+  .transport{display:flex;align-items:center;gap:16px;margin-top:18px;}
+  .note-fact{
+    margin-top:20px;padding:14px 16px;border:1px dashed var(--teal);border-radius:2px;
+    font-size:13px;color:var(--ink-soft);
+  }
+  footer{margin-top:70px;padding-top:22px;border-top:1px solid var(--staff);color:var(--ink-soft);font-size:13px;text-align:center;}
+</style>
+</head>
+<body>
+<header class="hero">
+  <h1>QR → Notenschrift</h1>
+  <p class="subtitle">Leest een gescande compositie uit en speelt hem af — geen enkel liedje zit in deze app zelf</p>
+  <div class="badge">alleen decoder + synthesizer, geen opgeslagen muziek</div>
+  <svg class="staff-rule" viewBox="0 0 640 40" preserveAspectRatio="none">
+    <line x1="0" y1="8" x2="640" y2="8"></line>
+    <line x1="0" y1="16" x2="640" y2="16"></line>
+    <line x1="0" y1="24" x2="640" y2="24"></line>
+    <line x1="0" y1="32" x2="640" y2="32"></line>
+  </svg>
+</header>
+
+<div class="wrap">
+
+  <section>
+    <h2><span class="num">01</span>QR-code inlezen</h2>
+    <p class="lede">Upload een foto/screenshot van de QR-code, of scan live met de camera. De app leest alleen de binaire data uit de code — er is geen ingebouwde liedjeslijst.</p>
+    <div class="panel">
+      <div class="input-row">
+        <input type="file" id="fileInput" accept="image/*" disabled>
+        <button id="cameraBtn" class="teal" disabled>Camera scannen</button>
+        <button id="stopCameraBtn" class="secondary" style="display:none;">Stop camera</button>
+      </div>
+      <div id="videoWrap">
+        <video id="video" playsinline></video>
+      </div>
+      <canvas id="hiddenCanvas" style="display:none;"></canvas>
+      <div class="status" id="status"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">02</span>Gedecodeerde notenbalk</h2>
+    <p class="lede">Horizontaal = wanneer de noot klinkt, verticaal = toonhoogte. Grootte van de bol = volume, breedte = duur.</p>
+    <div class="staff-view">
+      <svg id="staffSvg" width="100%" height="220" viewBox="0 0 1000 220" preserveAspectRatio="xMinYMid meet"></svg>
+    </div>
+    <div class="meta-row">
+      <div>Formaatversie: <b id="metaVersion">—</b></div>
+      <div>Tempo: <b id="metaTempo">—</b> BPM</div>
+      <div>Aantal noten: <b id="metaCount">—</b></div>
+      <div>Speelduur: <b id="metaDur">—</b></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">03</span>Afspelen</h2>
+    <div class="panel">
+      <div class="transport">
+        <button id="playBtn" class="teal" disabled>▶ Afspelen</button>
+        <button id="stopBtn" class="secondary" disabled>■ Stop</button>
+      </div>
+      <div class="note-fact">Deze speler synthetiseert elke toon zelf via de Web Audio API op basis van de gedecodeerde toonhoogte, duur en het volume — er wordt geen audiobestand afgespeeld en geen noot is hier vooraf opgeslagen.</div>
+    </div>
+  </section>
+
+  <footer>
+    Binair notenformaat v1 · gedecodeerd uit QR · leesbaar door elke app die dezelfde specificatie implementeert
+  </footer>
+</div>
+
+<script>
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const DUR_BEATS = [0.125,0.25,0.375,0.5,0.75,1,1.5,2,3,4,6,0.0625,0.3333,0.6667,8];
+function noteName(midi){ return NOTE_NAMES[midi%12] + (Math.floor(midi/12)-1); }
+
+// Moet exact overeenkomen met INSTRUMENT_CODES in de encoder: klank-veld is 2 bits (0-3),
+// index 3 komt niet voor maar valt terug op 'synth' als reserve-waarde.
+const INSTRUMENT_NAMES = ['synth', 'piano', 'trumpet', 'synth'];
+const INSTRUMENT_COLORS = {synth:'#2F4F4A', piano:'#8A7238', trumpet:'#3f6b8a'};
+
+let decoded = null; // {version, tempo, notes:[{pitch,duration,volume,chord,rest}]}
+
+// Cache DOM refs once instead of re-querying on every call/frame.
+const statusEl = document.getElementById('status');
+const playBtn = document.getElementById('playBtn');
+const stopBtn = document.getElementById('stopBtn');
+const fileInputEl = document.getElementById('fileInput');
+const hiddenCanvas = document.getElementById('hiddenCanvas');
+const hiddenCtx = hiddenCanvas.getContext('2d', { willReadFrequently: true });
+const videoWrapEl = document.getElementById('videoWrap');
+const cameraBtnEl = document.getElementById('cameraBtn');
+const stopCameraBtnEl = document.getElementById('stopCameraBtn');
+const staffSvgEl = document.getElementById('staffSvg');
+const metaVersionEl = document.getElementById('metaVersion');
+const metaTempoEl = document.getElementById('metaTempo');
+const metaCountEl = document.getElementById('metaCount');
+const metaDurEl = document.getElementById('metaDur');
+const videoEl = document.getElementById('video');
+
+// ---------- jsQR laden (met fallback over meerdere CDNs) ----------
+// Eén enkele externe <script> tag faalt soms door netwerkbeperkingen,
+// adblockers, of tijdelijke CDN-storingen. Probeer daarom achtereenvolgens
+// een paar bronnen voordat we de gebruiker een foutmelding tonen.
+const JSQR_SOURCES = [
+  'https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.js',
+  'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js',
+  'https://unpkg.com/jsqr@1.4.0/dist/jsQR.js'
+];
+
+function loadScript(src){
+  return new Promise((resolve, reject)=>{
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = ()=> resolve();
+    s.onerror = ()=> reject(new Error('kon niet laden vanaf ' + src));
+    document.head.appendChild(s);
+  });
+}
+
+async function loadJsQR(){
+  setStatus('QR-decoder wordt geladen...');
+  for(const src of JSQR_SOURCES){
+    try{
+      await loadScript(src);
+      if(typeof jsQR !== 'undefined'){
+        setStatus('Klaar — kies een bestand of start de camera.');
+        fileInputEl.disabled = false;
+        cameraBtnEl.disabled = false;
+        return;
+      }
+    }catch(e){
+      // probeer de volgende bron
+    }
+  }
+  setStatus('QR-decoder (jsQR) kon niet geladen worden vanaf geen enkele bron. Controleer je internetverbinding of eventuele blokkades (adblocker/firewall) en herlaad de pagina.', 'err');
+}
+loadJsQR();
+
+function setStatus(msg, cls){
+  statusEl.textContent = msg;
+  statusEl.className = 'status' + (cls? ' '+cls : '');
+}
+
+// ---------- Decodering ----------
+function base64ToBytes(b64){
+  const binStr = atob(b64);
+  const bytes = new Uint8Array(binStr.length);
+  for(let i=0;i<binStr.length;i++) bytes[i] = binStr.charCodeAt(i);
+  return bytes;
+}
+
+function parseComposition(bytes){
+  if(bytes.length < 4) throw new Error('Data te kort voor geldige header.');
+  const version = bytes[0];
+  const tempo = bytes[1];
+  const count = (bytes[2]<<8) | bytes[3];
+  const expected = 4 + count*3;
+  if(bytes.length < expected) throw new Error(`Onvolledige data: verwacht ${expected} bytes, kreeg ${bytes.length}.`);
+  const notes = [];
+  let offset = 4;
+  for(let i=0;i<count;i++){
+    const b0 = bytes[offset], b1 = bytes[offset+1], b2 = bytes[offset+2];
+    const bits = (b0<<16) | (b1<<8) | b2;
+    const chord = !!((bits>>23)&1);
+    const rest = !!((bits>>22)&1);
+    const pitch = (bits>>15)&0x7F;
+    const duration = (bits>>11)&0xF;
+    const volume = (bits>>4)&0x7F;
+    const legato = !!((bits>>3)&1);
+    const instrument = INSTRUMENT_NAMES[(bits>>1)&0x3] || 'synth';
+    notes.push({pitch, duration, volume, chord: i===0? false: chord, rest, legato, instrument});
+    offset += 3;
+  }
+  return {version, tempo, notes};
+}
+
+function renderStaff(comp){
+  const notes = comp.notes;
+  const staffGap = 16, staffColor = '#B7C4BC';
+  const topLinePitch = 84, bottomLinePitch = 76; // pitches van de bovenste/onderste notenbalklijn
+  const baseStaffTop = 60;
+  const pitchToYBase = (p)=> baseStaffTop + (topLinePitch-p) * (staffGap/2);
+
+  // First pass: work out each note's actual pixel x AND its start position
+  // in beats. timeMap is a list of {beat, x} breakpoints — one per anchor
+  // note — that we can later interpolate through to place the playhead
+  // exactly where a note visually sits, instead of assuming the notes are
+  // spaced evenly across the width (they aren't: each gets a fixed +14px
+  // on top of its duration-based width, so pixel position isn't linear in time).
+  let x = 60, lastX = 60, beat = 0, lastBeat = 0;
+  const timeMap = [{beat:0, x:60}];
+  const laidOut = notes.map(n=>{
+    const cx = n.chord ? lastX : x;
+    const w = 14 + DUR_BEATS[n.duration]*18;
+    if(!n.chord){
+      lastX = x; x += w;
+      lastBeat = beat; beat += DUR_BEATS[n.duration];
+      timeMap.push({beat, x});
+    }
+    return {n, cx};
+  });
+  const W = Math.max(1000, x + 40); // actual content width, not a guessed estimate
+
+  // Net als in de encoder: bepaal hoeveel extra ruimte nodig is boven/onder de vaste
+  // 5-lijnige balk, zodat lage én hoge tonen (met hulplijntjes) altijd zichtbaar blijven
+  // in plaats van buiten de viewBox te vallen en afgesneden te worden.
+  const usedPitches = notes.filter(n=>!n.rest).map(n=>n.pitch);
+  let minNeededY = baseStaffTop - 14;
+  let maxNeededY = baseStaffTop + staffGap*4 + 34;
+  usedPitches.forEach(p=>{
+    const y = pitchToYBase(p);
+    minNeededY = Math.min(minNeededY, y - 20);
+    maxNeededY = Math.max(maxNeededY, y + 20);
+  });
+  const shift = Math.max(0, -minNeededY);
+  const staffTop = baseStaffTop + shift;
+  const totalHeight = Math.max(220, maxNeededY + shift + 6);
+  const pitchToY = (p)=> staffTop + (topLinePitch-p) * (staffGap/2);
+
+  staffSvgEl.setAttribute('viewBox', `0 0 ${W} ${totalHeight}`);
+  staffSvgEl.setAttribute('height', totalHeight);
+  // Build markup as an array of parts and join once at the end — avoids
+  // repeated string re-allocation from `+=` when there are many notes.
+  const parts = [];
+  for(let i=0;i<5;i++){
+    const y = staffTop + i*staffGap;
+    parts.push(`<line x1="20" y1="${y}" x2="${W-20}" y2="${y}" stroke="${staffColor}" stroke-width="1.4"/>`);
+  }
+  laidOut.forEach(({n, cx})=>{
+    if(n.rest){
+      parts.push(`<rect x="${cx-6}" y="${staffTop+staffGap*1.5-4}" width="12" height="8" fill="#8A7238" rx="1"/>`);
+    } else {
+      const cy = pitchToY(n.pitch);
+      const r = 6 + (n.volume/127)*4;
+      const filled = DUR_BEATS[n.duration] < 4;
+      const color = INSTRUMENT_COLORS[n.instrument] || INSTRUMENT_COLORS.synth;
+      // Hulplijntjes voor noten die boven/onder de 5 balklijnen vallen.
+      if(n.pitch > topLinePitch){
+        for(let lp = topLinePitch+2; lp <= n.pitch; lp+=2){
+          const ly = pitchToY(lp);
+          parts.push(`<line x1="${cx-9}" y1="${ly}" x2="${cx+9}" y2="${ly}" stroke="${staffColor}" stroke-width="1.4"/>`);
+        }
+      } else if(n.pitch < bottomLinePitch){
+        for(let lp = bottomLinePitch-2; lp >= n.pitch; lp-=2){
+          const ly = pitchToY(lp);
+          parts.push(`<line x1="${cx-9}" y1="${ly}" x2="${cx+9}" y2="${ly}" stroke="${staffColor}" stroke-width="1.4"/>`);
+        }
+      }
+      parts.push(
+        `<line x1="${cx}" y1="${staffTop-10}" x2="${cx}" y2="${staffTop+staffGap*4+10}" stroke="#e5e9e1" stroke-width="1"/>`,
+        `<ellipse cx="${cx}" cy="${cy}" rx="${r}" ry="${r*0.72}" fill="${filled?color:'#fdfdfb'}" stroke="${color}" stroke-width="1.6"/>`,
+        `<text x="${cx}" y="${maxNeededY+shift-8}" font-size="10" text-anchor="middle" fill="#52564f" font-family="IBM Plex Mono, monospace">${noteName(n.pitch)}</text>`
+      );
+    }
+  });
+  parts.push(`<line id="playhead" x1="60" y1="${staffTop-14}" x2="60" y2="${staffTop+staffGap*4+14}" stroke="#9a3b2e" stroke-width="2" style="display:none;"/>`);
+  staffSvgEl.innerHTML = parts.join('');
+  return {width: W, staffTop, staffGap, timeMap};
+}
+
+// Vertaalt een tijdstip (in beats sinds het begin) naar de pixel-x die bij dat
+// moment hoort, door te interpoleren tussen de opgeslagen notenposities
+// (timeMap). Zo volgt de afspeel-lijn altijd de werkelijke notenkopjes,
+// in plaats van te bewegen op een gegokte lineaire schaal over de hele breedte.
+function beatToX(beat, timeMap){
+  if(!timeMap || !timeMap.length) return 60;
+  if(beat <= timeMap[0].beat) return timeMap[0].x;
+  for(let i=1;i<timeMap.length;i++){
+    if(beat <= timeMap[i].beat){
+      const prev = timeMap[i-1], cur = timeMap[i];
+      const span = cur.beat - prev.beat;
+      const frac = span > 0 ? (beat-prev.beat)/span : 1;
+      return prev.x + frac*(cur.x-prev.x);
+    }
+  }
+  return timeMap[timeMap.length-1].x;
+}
+
+function loadComposition(bytes){
+  decoded = parseComposition(bytes);
+  const geom = renderStaff(decoded);
+  decoded.geom = geom;
+  metaVersionEl.textContent = decoded.version;
+  metaTempoEl.textContent = decoded.tempo;
+  metaCountEl.textContent = decoded.notes.length;
+  const secPerBeat = 60/decoded.tempo;
+  let t=0, maxT=0;
+  decoded.notes.forEach(n=>{ if(!n.chord) t += DUR_BEATS[n.duration]*secPerBeat; maxT=Math.max(maxT,t); });
+  metaDurEl.textContent = maxT.toFixed(2)+'s';
+  playBtn.disabled = false;
+  setStatus(`Compositie gedecodeerd: ${decoded.notes.length} noten, ${decoded.tempo} BPM.`, 'ok');
+}
+
+function handleDecodedText(text){
+  try{
+    const bytes = base64ToBytes(text);
+    loadComposition(bytes);
+  }catch(e){
+    setStatus('Kon de QR-inhoud niet decoderen als compositie: ' + e.message, 'err');
+  }
+}
+
+// ---------- Bestand uploaden ----------
+fileInputEl.addEventListener('change', (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+
+  if(typeof jsQR === 'undefined'){
+    setStatus('QR-decoder (jsQR) is niet geladen — controleer je internetverbinding en herlaad de pagina.', 'err');
+    return;
+  }
+
+  setStatus('Afbeelding wordt gelezen...');
+
+  const reader = new FileReader();
+  reader.onerror = ()=>{
+    setStatus('Kon het bestand niet lezen (' + (reader.error?.message || 'onbekende leesfout') + ').', 'err');
+  };
+  reader.onload = ()=>{
+    const img = new Image();
+    img.onload = ()=>{
+      try{
+        hiddenCanvas.width = img.width; hiddenCanvas.height = img.height;
+        hiddenCtx.drawImage(img,0,0);
+        const imgData = hiddenCtx.getImageData(0,0,hiddenCanvas.width, hiddenCanvas.height);
+        const result = jsQR(imgData.data, imgData.width, imgData.height);
+        if(result){
+          handleDecodedText(result.data);
+        } else {
+          setStatus('Geen QR-code gevonden in deze afbeelding.', 'err');
+        }
+      }catch(err){
+        setStatus('Fout bij het verwerken van de afbeelding: ' + err.message, 'err');
+      }
+    };
+    img.onerror = ()=>{
+      setStatus('Kon de afbeelding niet decoderen. Is dit een geldig afbeeldingsbestand (PNG/JPG/etc.)?', 'err');
+    };
+    img.src = reader.result; // data: URI — works reliably even in restricted/sandboxed contexts
+  };
+  reader.readAsDataURL(file);
+});
+
+// ---------- Camera scannen ----------
+let stream = null, scanning = false;
+cameraBtnEl.addEventListener('click', async ()=>{
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    setStatus('Camera niet beschikbaar: deze pagina draait niet via https (of localhost). Mobiele browsers staan cameratoegang alleen toe op een beveiligde verbinding. Host de pagina via https, of upload in plaats daarvan een foto/screenshot van de QR-code.', 'err');
+    return;
+  }
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    videoEl.srcObject = stream;
+    await videoEl.play();
+    videoWrapEl.style.display = 'block';
+    stopCameraBtnEl.style.display = 'inline-block';
+    scanning = true;
+    setStatus('Camera actief — richt op de QR-code...');
+    scanLoop();
+  }catch(err){
+    let msg = 'Kon camera niet openen: ' + err.message;
+    if(err.name === 'NotAllowedError'){
+      msg = 'Camera-toegang geweigerd. Geef deze pagina cameratoestemming in je browserinstellingen en probeer opnieuw.';
+    } else if(err.name === 'NotFoundError'){
+      msg = 'Geen camera gevonden op dit apparaat.';
+    } else if(err.name === 'NotReadableError'){
+      msg = 'Camera is in gebruik door een andere app. Sluit die app en probeer opnieuw.';
+    }
+    setStatus(msg, 'err');
+  }
+});
+
+stopCameraBtnEl.addEventListener('click', stopCamera);
+
+function stopCamera(){
+  scanning = false;
+  if(stream){ stream.getTracks().forEach(t=>t.stop()); stream = null; }
+  videoWrapEl.style.display = 'none';
+  stopCameraBtnEl.style.display = 'none';
+}
+
+function scanLoop(){
+  if(!scanning) return;
+  if(videoEl.readyState === videoEl.HAVE_ENOUGH_DATA){
+    // Only resize (and thus reallocate/clear) the canvas when the video's
+    // dimensions actually change, instead of on every single frame.
+    if(hiddenCanvas.width !== videoEl.videoWidth || hiddenCanvas.height !== videoEl.videoHeight){
+      hiddenCanvas.width = videoEl.videoWidth;
+      hiddenCanvas.height = videoEl.videoHeight;
+    }
+    hiddenCtx.drawImage(videoEl,0,0,hiddenCanvas.width,hiddenCanvas.height);
+    const imgData = hiddenCtx.getImageData(0,0,hiddenCanvas.width,hiddenCanvas.height);
+    const result = jsQR(imgData.data, imgData.width, imgData.height);
+    if(result){
+      setStatus('QR-code gevonden!', 'ok');
+      handleDecodedText(result.data);
+      stopCamera();
+      return;
+    }
+  }
+  requestAnimationFrame(scanLoop);
+}
+
+// ---------- Afspelen (Web Audio synthesizer) ----------
+let audioCtx = null;
+let playheadRAF = null;
+let playStartTime = 0;
+let playTotalDur = 0;
+let playSecPerBeat = 0;
+
+function midiToFreq(m){ return 440 * Math.pow(2, (m-69)/12); }
+
+// ---------- Klank-profielen (moeten overeenkomen met de encoder) ----------
+const PIANO_HARMONICS = [
+  {mult:1, amp:1.00, type:'triangle'},
+  {mult:2, amp:0.32, type:'sine'},
+  {mult:3, amp:0.16, type:'sine'},
+  {mult:4, amp:0.08, type:'sine'}
+];
+const TRUMPET_HARMONICS = [
+  {mult:1, amp:0.55, type:'sawtooth'},
+  {mult:2, amp:0.85, type:'sine'},
+  {mult:3, amp:0.55, type:'sine'},
+  {mult:4, amp:0.30, type:'sine'},
+  {mult:5, amp:0.18, type:'sine'},
+  {mult:6, amp:0.10, type:'sine'}
+];
+const SYNTH_HARMONICS = [{mult:1, amp:1.00, type:'triangle'}];
+
+function schedulePianoNote(ctx, t0, t1, freq, peak){
+  const dur = Math.max(0.05, t1 - t0);
+  const gainNode = ctx.createGain();
+  gainNode.connect(ctx.destination);
+  const attack = 0.006;
+  const sustainTarget = Math.max(0.0008, peak*0.22);
+  const decayTime = Math.min(dur*0.85, dur - 0.01);
+  gainNode.gain.setValueAtTime(0.0001, t0);
+  gainNode.gain.linearRampToValueAtTime(peak, t0+attack);
+  gainNode.gain.exponentialRampToValueAtTime(sustainTarget, t0+attack+Math.max(0.02,decayTime));
+  gainNode.gain.setTargetAtTime(0.0001, Math.max(t0+attack, t1-0.05), 0.035);
+  PIANO_HARMONICS.forEach(h=>{
+    const osc = ctx.createOscillator();
+    osc.type = h.type;
+    osc.frequency.value = freq*h.mult;
+    const hg = ctx.createGain();
+    hg.gain.value = h.amp;
+    osc.connect(hg).connect(gainNode);
+    osc.start(t0);
+    osc.stop(t1+0.15);
+  });
+}
+
+function scheduleTrumpetNote(ctx, t0, t1, freq, peak){
+  const dur = Math.max(0.05, t1 - t0);
+  const gainNode = ctx.createGain();
+  gainNode.connect(ctx.destination);
+  const attack = Math.min(0.035, dur*0.3);
+  const release = Math.min(0.07, dur*0.3);
+  gainNode.gain.setValueAtTime(0.0001, t0);
+  gainNode.gain.linearRampToValueAtTime(peak, t0+attack);
+  gainNode.gain.setValueAtTime(peak, Math.max(t0+attack, t1-release));
+  gainNode.gain.linearRampToValueAtTime(0.0001, t1);
+
+  const vibrato = ctx.createOscillator();
+  vibrato.type = 'sine';
+  vibrato.frequency.value = 5.5;
+  const vibratoGain = ctx.createGain();
+  vibratoGain.gain.value = freq*0.006;
+  vibrato.connect(vibratoGain);
+  vibrato.start(t0);
+  vibrato.stop(t1+0.1);
+
+  TRUMPET_HARMONICS.forEach(h=>{
+    const osc = ctx.createOscillator();
+    osc.type = h.type;
+    osc.frequency.value = freq*h.mult;
+    vibratoGain.connect(osc.frequency);
+    const hg = ctx.createGain();
+    hg.gain.value = h.amp;
+    osc.connect(hg).connect(gainNode);
+    osc.start(t0);
+    osc.stop(t1+0.1);
+  });
+}
+
+function scheduleSimpleNote(ctx, t0, t1, it){
+  const peak = Math.max(0.02, (it.volume/127) * 0.35);
+  if(it.instrument === 'piano'){ schedulePianoNote(ctx, t0, t1, midiToFreq(it.pitch), peak); return; }
+  if(it.instrument === 'trumpet'){ scheduleTrumpetNote(ctx, t0, t1, midiToFreq(it.pitch), peak); return; }
+  const gainNode = ctx.createGain();
+  const osc = ctx.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.value = midiToFreq(it.pitch);
+  const attack = Math.min(0.015, (t1-t0)*0.3);
+  const release = Math.min(0.03, (t1-t0)*0.3);
+  gainNode.gain.setValueAtTime(0, t0);
+  gainNode.gain.linearRampToValueAtTime(peak, t0+attack);
+  gainNode.gain.setValueAtTime(peak, Math.max(t0+attack, t1-release));
+  gainNode.gain.linearRampToValueAtTime(0, t1);
+  osc.connect(gainNode).connect(ctx.destination);
+  osc.start(t0);
+  osc.stop(t1+0.02);
+}
+
+// Eén doorlopende set oscillatoren per legato-loopje: de toonhoogte glijdt (portamento)
+// van noot naar noot, net als in de encoder-preview.
+function scheduleLegatoRun(ctx, startTime, secPerBeat, run){
+  const instrument = run[0].instrument;
+  const profile = instrument === 'piano' ? PIANO_HARMONICS
+    : instrument === 'trumpet' ? TRUMPET_HARMONICS
+    : SYNTH_HARMONICS;
+
+  const gainNode = ctx.createGain();
+  gainNode.connect(ctx.destination);
+
+  const first = run[0];
+  const t0 = startTime + first.start*secPerBeat;
+
+  let vibratoGain = null;
+  if(instrument === 'trumpet'){
+    const vibrato = ctx.createOscillator();
+    vibrato.type = 'sine';
+    vibrato.frequency.value = 5.5;
+    vibratoGain = ctx.createGain();
+    vibratoGain.gain.value = midiToFreq(first.pitch)*0.006;
+    vibrato.connect(vibratoGain);
+    vibrato.start(t0);
+  }
+
+  const oscillators = profile.map(h=>{
+    const osc = ctx.createOscillator();
+    osc.type = h.type;
+    osc.frequency.setValueAtTime(midiToFreq(first.pitch)*h.mult, t0);
+    if(vibratoGain) vibratoGain.connect(osc.frequency);
+    const hg = ctx.createGain();
+    hg.gain.value = h.amp;
+    osc.connect(hg).connect(gainNode);
+    return {osc, mult:h.mult};
+  });
+
+  let lastPeak = Math.max(0.02, (first.volume/127)*0.35);
+  const attack = instrument === 'trumpet' ? 0.03 : 0.02;
+  gainNode.gain.setValueAtTime(0, t0);
+  gainNode.gain.linearRampToValueAtTime(lastPeak, t0+attack);
+
+  for(let k=1;k<run.length;k++){
+    const prev = run[k-1], cur = run[k];
+    const tBoundary = startTime + cur.start*secPerBeat;
+    const prevDurSec = (prev.end-prev.start)*secPerBeat;
+    const curDurSec = (cur.end-cur.start)*secPerBeat;
+    const glide = Math.max(0.02, Math.min(0.09, prevDurSec*0.3, curDurSec*0.3));
+    const glideEnd = tBoundary + glide;
+    const freq = Math.max(1, midiToFreq(cur.pitch));
+    oscillators.forEach(o=> o.osc.frequency.exponentialRampToValueAtTime(freq*o.mult, glideEnd));
+    lastPeak = Math.max(0.02, (cur.volume/127)*0.35);
+    gainNode.gain.linearRampToValueAtTime(lastPeak, glideEnd);
+  }
+
+  const last = run[run.length-1];
+  const tEnd = startTime + last.end*secPerBeat;
+  const release = instrument === 'trumpet' ? 0.07 : 0.05;
+  gainNode.gain.setValueAtTime(lastPeak, tEnd);
+  gainNode.gain.linearRampToValueAtTime(0.0001, tEnd+release);
+  oscillators.forEach(o=>{ o.osc.start(t0); o.osc.stop(tEnd+release+0.02); });
+}
+
+// Zet de ruwe notenlijst om in items met exacte start/eind-tijd (in beats) en of het een
+// 'anker' is (hoofdlijn) of een 'akkoord-aanhangsel' (gelijktijdige extra stem).
+function computeNoteItems(notesArr){
+  let beat = 0, lastStart = 0;
+  return notesArr.map(n=>{
+    const start = n.chord ? lastStart : beat;
+    const durBeats = DUR_BEATS[n.duration];
+    const end = start + durBeats;
+    const isAnchor = !n.chord;
+    if(isAnchor){ lastStart = beat; beat += durBeats; }
+    return {pitch:n.pitch, volume:n.volume, rest:n.rest, legato:!!n.legato, instrument:n.instrument||'synth', start, end, isAnchor};
+  });
+}
+
+// Groepeer opeenvolgende ankernoten tot legato-loopjes: een rust, een noot zonder
+// legato-vlag, of een wissel van klank sluit het lopende loopje af.
+function buildLegatoRuns(anchors){
+  const runs = [];
+  let current = [];
+  anchors.forEach(a=>{
+    if(a.rest){
+      if(current.length) runs.push(current);
+      current = [];
+      return;
+    }
+    if(current.length && current[current.length-1].instrument !== a.instrument){
+      runs.push(current);
+      current = [];
+    }
+    current.push(a);
+    if(!a.legato){
+      runs.push(current);
+      current = [];
+    }
+  });
+  if(current.length) runs.push(current);
+  return runs;
+}
+
+function playComposition(){
+  if(!decoded) return;
+  if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  const secPerBeat = 60/decoded.tempo;
+  const startTime = audioCtx.currentTime + 0.15;
+
+  const items = computeNoteItems(decoded.notes);
+  const maxEnd = items.reduce((m,it)=>Math.max(m,it.end), 0);
+  const anchors = items.filter(it=>it.isAnchor);
+  const attachments = items.filter(it=>!it.isAnchor);
+
+  const runs = buildLegatoRuns(anchors);
+  runs.forEach(run=>{
+    if(run.length > 1) scheduleLegatoRun(audioCtx, startTime, secPerBeat, run);
+    else run.forEach(it=>{ if(!it.rest) scheduleSimpleNote(audioCtx, startTime+it.start*secPerBeat, startTime+it.end*secPerBeat, it); });
+  });
+  attachments.forEach(a=>{ if(!a.rest) scheduleSimpleNote(audioCtx, startTime+a.start*secPerBeat, startTime+a.end*secPerBeat, a); });
+
+  playStartTime = startTime;
+  playTotalDur = maxEnd*secPerBeat;
+  playSecPerBeat = secPerBeat;
+  animatePlayhead();
+  playBtn.disabled = true;
+  stopBtn.disabled = false;
+}
+
+function animatePlayhead(){
+  const playhead = staffSvgEl.querySelector('#playhead');
+  if(!playhead || !decoded || !decoded.geom) return;
+  playhead.style.display = 'block';
+  const timeMap = decoded.geom.timeMap;
+  function frame(){
+    // getOutputTimestamp geeft de werkelijk hoorbare positie (incl. output-latency),
+    // currentTime alleen loopt daar iets op voor.
+    const ts = audioCtx.getOutputTimestamp ? audioCtx.getOutputTimestamp().contextTime : audioCtx.currentTime;
+    const elapsed = ts - playStartTime;
+    if(elapsed < 0){ playheadRAF = requestAnimationFrame(frame); return; }
+    if(elapsed > playTotalDur + 0.1){
+      playhead.style.display = 'none';
+      playBtn.disabled = false;
+      stopBtn.disabled = true;
+      return;
+    }
+    const elapsedBeat = playSecPerBeat>0 ? elapsed/playSecPerBeat : 0;
+    const x = beatToX(elapsedBeat, timeMap);
+    playhead.setAttribute('x1', x); playhead.setAttribute('x2', x);
+    playheadRAF = requestAnimationFrame(frame);
+  }
+  frame();
+}
+
+function stopPlayback(){
+  if(audioCtx){ audioCtx.close(); audioCtx = null; }
+  if(playheadRAF) cancelAnimationFrame(playheadRAF);
+  const playhead = staffSvgEl.querySelector('#playhead');
+  if(playhead) playhead.style.display = 'none';
+  playBtn.disabled = !decoded;
+  stopBtn.disabled = true;
+}
+
+playBtn.addEventListener('click', playComposition);
+stopBtn.addEventListener('click', stopPlayback);
+</script>
+</body>
+</html>
